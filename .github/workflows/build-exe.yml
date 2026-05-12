@@ -1,0 +1,92 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install pyinstaller pillow opencv-python numpy
+        
+    - name: Build GUI version
+      run: |
+        pyinstaller --onefile --windowed `
+          --name "AttendanceScreenshot_GUI" `
+          --add-data "config.py;." `
+          --hidden-import numpy `
+          --hidden-import cv2 `
+          attendance_gui.py
+        
+    - name: Build CLI version
+      run: |
+        pyinstaller --onefile --console `
+          --name "AttendanceScreenshot_CLI" `
+          --add-data "config.py;." `
+          --hidden-import numpy `
+          --hidden-import cv2 `
+          attendance_batch.py
+        
+    - name: Create release package
+      run: |
+        New-Item -ItemType Directory -Path "release/AttendanceTool" -Force
+        Copy-Item "dist/AttendanceScreenshot_GUI.exe" -Destination "release/AttendanceTool/"
+        Copy-Item "dist/AttendanceScreenshot_CLI.exe" -Destination "release/AttendanceTool/"
+        Copy-Item "config.py" -Destination "release/AttendanceTool/"
+        
+        # Create sample CSV
+        "Name,ID,Channel,Time" | Out-File -Encoding utf8 "release/AttendanceTool/sample.csv"
+        "Zhang San,1001,1,2025-01-15 08:30:00" | Out-File -Append -Encoding utf8 "release/AttendanceTool/sample.csv"
+        "Li Si,1002,2,2025-01-15 12:00:00" | Out-File -Append -Encoding utf8 "release/AttendanceTool/sample.csv"
+        
+        # Create readme
+        "Attendance Screenshot Tool" | Out-File -Encoding utf8 "release/AttendanceTool/README.txt"
+        "========================" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        "" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        "Usage:" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        "1. Edit config.py to set your NVR IP and credentials" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        "2. Run AttendanceScreenshot_GUI.exe for GUI mode" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        "3. Or run CLI version: AttendanceScreenshot_CLI.exe --records data.csv" | Out-File -Append -Encoding utf8 "release/AttendanceTool/README.txt"
+        
+        # Create zip
+        Compress-Archive -Path "release/AttendanceTool" -DestinationPath "release/AttendanceScreenshotTool_Windows.zip"
+        
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: AttendanceScreenshotTool
+        path: release/AttendanceScreenshotTool_Windows.zip
+        
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: release/AttendanceScreenshotTool_Windows.zip
+        body: |
+          ## Attendance Screenshot Tool
+          
+          ### Usage
+          1. Download and extract the zip file
+          2. Edit config.py with your NVR settings
+          3. Run AttendanceScreenshot_GUI.exe
+          
+          ### Files
+          - AttendanceScreenshot_GUI.exe (GUI version)
+          - AttendanceScreenshot_CLI.exe (Command line version)
+          - config.py (Configuration file)
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
